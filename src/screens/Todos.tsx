@@ -82,7 +82,7 @@ export default function Todos() {
               </View>
             </TouchableOpacity>
           ))}
-          {total === 0 && <Text style={styles.empty}>今天还没有待办，加一条吧～</Text>}
+          {total === 0 && <Text style={styles.empty}>今天还没有待办</Text>}
         </View>
 
         {/* 历史完成清单 */}

@@ -23,9 +23,7 @@ export default function DailyPush() {
   const todos = useStore((s) => s.todos);
   const transactions = useStore((s) => s.transactions);
   const city = useStore((s) => s.city);
-  const reminderDevice = useStore((s) => s.reminderDevice);
   const reminderTimes = useStore((s) => s.reminderTimes);
-  const reminders = useStore((s) => s.reminders);
 
   const [brief, setBrief] = useState<BriefResult | null>(null);
   const [weather, setWeather] = useState<WeatherResult | null>(null);
@@ -54,26 +52,11 @@ export default function DailyPush() {
         <View style={styles.header}>
           <View>
             <Text style={styles.title}>每日推送</Text>
-            <Text style={styles.sub}>{today} · 真实数据</Text>
+            <Text style={styles.sub}>{today}</Text>
           </View>
           <TouchableOpacity onPress={load} hitSlop={10} disabled={loading} style={styles.refresh}>
             {loading ? <ActivityIndicator size="small" color={theme.rabbitPink} /> : <Text style={styles.refreshText}>刷新</Text>}
           </TouchableOpacity>
-        </View>
-
-        <View style={styles.statusCard}>
-          <Text style={styles.statusTitle}>
-            {reminderDevice ? "✅ 本机已开启定时通知" : "⚠️ 本机未开启定时通知"}
-          </Text>
-          <Text style={styles.statusBody}>
-            {reminderDevice
-              ? `按本机时间推送：${reminders.morning ? `早安简报 ${reminderTimes.morning}` : ""}${
-                  reminders.morning && reminders.evening ? " · " : ""
-                }${reminders.evening ? `待办总结 ${reminderTimes.evening}` : ""}${
-                  (reminders.morning || reminders.evening) && reminders.weather ? " · " : ""
-                }${reminders.weather ? `明日天气 ${reminderTimes.weather}` : ""}。仅本机生效，另一半的手机不会收到。`
-              : "提醒只在本机生效，需在「我们」页打开「本机每日提醒」并授予通知权限，另一半手机不会弹出。"}
-          </Text>
         </View>
 
         {/* 早安简报 */}
@@ -93,7 +76,7 @@ export default function DailyPush() {
             </>
           ) : (
             <Text style={styles.newsBody}>
-              {brief ? "新闻源暂不可用（不展示编造内容），请稍后点右上角「刷新」重试。" : "正在获取今日简报…"}
+              {brief ? "暂未获取到简报，请稍后刷新重试。" : "正在获取今日简报…"}
             </Text>
           )}
         </View>
@@ -129,15 +112,6 @@ export default function DailyPush() {
           </View>
           <Text style={styles.remTitle}>今天的真实进度</Text>
           <Text style={styles.remBody}>{summary.body}</Text>
-          <Text style={styles.source}>数据来自两人共享的云端账本</Text>
-        </View>
-
-        {/* 每日一句说明 */}
-        <View style={styles.card}>
-          <Text style={styles.remTitle}>每日一句</Text>
-          <Text style={styles.remBody}>
-            首页顶部每天自动换一句，按日期同步，两台手机同一天看到同一句。按你的要求不弹通知。
-          </Text>
         </View>
         <View style={{ height: 110 }} />
       </ScrollView>

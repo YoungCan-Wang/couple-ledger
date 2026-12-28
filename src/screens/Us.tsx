@@ -14,9 +14,12 @@ import {
   Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import * as FileSystem from "expo-file-system";
+import * as Sharing from "expo-sharing";
 
 import { useStore } from "../store";
 import { theme, OWNER, CATEGORIES } from "../theme";
+import { detectDeviceOwner, deviceLabel } from "../device";
 import Mascot from "../components/Mascot";
 import CategoryIcon from "../components/CategoryIcon";
 import {
@@ -52,9 +55,12 @@ export default function Us({ navigation }: { navigation?: any }) {
   const setReminderTime = useStore((s) => s.setReminderTime);
   const city = useStore((s) => s.city);
   const setCity = useStore((s) => s.setCity);
+  const identity = useStore((s) => s.identity);
+  const setIdentity = useStore((s) => s.setIdentity);
   const [cityDraft, setCityDraft] = useState(city);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [exportScope, setExportScope] = useState<"all" | "year" | "month">("all");
 
   // 共享账本配对
   const ledgerId = useStore((s) => s.ledgerId);
@@ -82,11 +88,7 @@ export default function Us({ navigation }: { navigation?: any }) {
       todos: s.todos,
       transactions: s.transactions,
     });
-    setNotice(
-      res.reason
-        ? res.reason
-        : `已排定 ${res.scheduled} 条系统定时通知（按本机时间，仅本机生效）`
-    );
+    setNotice(res.reason ? res.reason : `已设置 ${res.scheduled} 条每日提醒`);
     return res;
   };
 
@@ -94,7 +96,7 @@ export default function Us({ navigation }: { navigation?: any }) {
     if (!value) {
       setReminderDevice(false);
       await reschedule({ enabled: false });
-      setNotice("本机提醒已关闭；另一半手机不受影响");
+      setNotice("每日提醒已关闭");
       return;
     }
     if (Platform.OS === "android") {
@@ -156,16 +158,27 @@ export default function Us({ navigation }: { navigation?: any }) {
     );
 
   const statusText: Record<string, string> = {
-    local: "仅本机（未同步）",
+    local: "未同步",
     connecting: "连接中…",
     synced: "已实时同步 · 双人共享",
     error: syncError || "同步出错",
   };
 
-  // CSV 导出内容
-  const csv = [
+  // 按范围生成 CSV（UTF-8 BOM，Excel 打开中文不乱码；本地生成，无条数限制）
+  const now = new Date();
+  const curYear = String(now.getFullYear());
+  const curMonth = `${curYear}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const inScope = (d: string) => {
+    if (exportScope === "year") return d.slice(0, 4) === curYear;
+    if (exportScope === "month") return d.slice(0, 7) === curMonth;
+    return true;
+  };
+  const scopedTx = transactions.filter((t) => inScope(t.date));
+  const scopedTodos = todos.filter((d) => inScope(d.dueDate));
+  const BOM = "\uFEFF";
+  const txCsv = BOM + [
     "日期,收支配,分类,归属,金额,备注",
-    ...transactions.map((t) =>
+    ...scopedTx.map((t) =>
       [
         csvCell(t.date),
         csvCell(t.type === "income" ? "收入" : "支出"),
@@ -175,12 +188,34 @@ export default function Us({ navigation }: { navigation?: any }) {
         csvCell(t.note || ""),
       ].join(",")
     ),
-    "",
-    "待办,日期,状态",
-    ...todos.map((d) =>
+  ].join("\r\n");
+  const todoCsv = BOM + [
+    "待办内容,日期,状态",
+    ...scopedTodos.map((d) =>
       [csvCell(d.text), csvCell(d.dueDate), csvCell(d.done ? "已完成" : "未完成")].join(",")
     ),
-  ].join("\n");
+  ].join("\r\n");
+  const scopeLabel = exportScope === "all" ? "全部" : exportScope === "year" ? `${curYear}年` : `${curMonth}`;
+  const scopeFile = exportScope === "all" ? "all" : exportScope === "year" ? curYear : curMonth.replace("-", "");
+  const approxKB = Math.max(1, Math.ceil((txCsv.length + todoCsv.length) * 2 / 1024));
+
+  const saveCsv = async (content: string, kind: "明细" | "待办") => {
+    const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+    const filename = `qikai-${kind === "明细" ? "entries" : "todos"}-${scopeFile}-${stamp}.csv`;
+    const uri = `${FileSystem.documentDirectory}${filename}`;
+    try {
+      await FileSystem.writeAsStringAsync(uri, content, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, { mimeType: "text/csv", dialogTitle: `导出${kind}` });
+      } else {
+        setNotice(`已生成文件：${filename}`);
+      }
+    } catch (e: any) {
+      Alert.alert("导出失败", e?.message || "请稍后重试");
+    }
+  };
 
   const start = new Date("2023-02-10").getTime();
   const days = Math.floor((Date.now() - start) / 86400000);
@@ -201,12 +236,33 @@ export default function Us({ navigation }: { navigation?: any }) {
           <Text style={styles.account}>共享账本 · 2 人使用中</Text>
         </LinearGradient>
 
+        {/* 本机身份 */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>本机身份</Text>
+          <Text style={styles.hint}>当前设备：{deviceLabel()}</Text>
+          <View style={styles.seg}>
+            {(["auto", "rabbit", "tiger"] as const).map((k) => {
+              const sel = identity === k;
+              const label = k === "auto"
+                ? `自动 · ${OWNER[detectDeviceOwner()].name}`
+                : OWNER[k].name;
+              return (
+                <TouchableOpacity
+                  key={k}
+                  style={[styles.segBtn, sel && styles.segBtnOn]}
+                  onPress={() => setIdentity(k)}
+                >
+                  <Text style={[styles.segText, sel && styles.segTextOn]}>{label}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </View>
+
         {/* 共享账本配对 */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>共享账本</Text>
-          <Text style={styles.hint}>
-            和另一半填同一个账本 ID，两台手机即可同步（数据存腾讯云 CloudBase，记账、待办、勾选状态都会同步）。
-          </Text>
+          <Text style={styles.hint}>填写同一账本 ID 即可共享记账与待办。</Text>
           <View style={styles.inputRow}>
             <TextInput
               style={styles.input}
@@ -239,12 +295,10 @@ export default function Us({ navigation }: { navigation?: any }) {
           </View>
         </View>
 
-        {/* 本机提醒（仅提醒设备开启，三星手机保持关闭） */}
+        {/* 本机每日提醒 */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>本机每日提醒</Text>
-          <Text style={styles.hint}>
-            这是「本机设置」，不会同步给另一半。请在你的 vivo 手机上打开；老公的三星手机保持关闭，就不会弹简报、待办总结与明日天气。
-          </Text>
+          <Text style={styles.cardTitle}>每日提醒</Text>
+          <Text style={styles.hint}>开启后按本机时间推送简报、待办总结与明日天气。</Text>
           <View style={styles.row}>
             <Text style={styles.rowText}>本机开启系统通知</Text>
             {busy ? (
@@ -320,21 +374,11 @@ export default function Us({ navigation }: { navigation?: any }) {
             </>
           )}
           {!!notice && <Text style={styles.notice}>{notice}</Text>}
-          <View style={styles.row}>
-            <Text style={styles.rowText}>每日一句 · 每天自动更新</Text>
-            <Text style={styles.offText}>不提醒</Text>
-          </View>
-          <Text style={styles.hint}>
-            通知为真实系统推送，内容取自实时新闻源、Open-Meteo 天气与两人共享账本；不与其他 App 互通数据。vivo 需将本 App 加入后台白名单以保证准时。
-          </Text>
+          <Text style={styles.hint}>请允许系统通知与后台运行，以保证准时送达。</Text>
         </View>
 
         {/* 管理区 */}
         <View style={styles.manage}>
-          <TouchableOpacity style={styles.manageRow} onPress={() => navigation?.navigate("DailyPush")}>
-            <Text style={styles.manageText}>每日推送 · 实时简报与天气</Text>
-            <Text style={styles.manageArrow}>›</Text>
-          </TouchableOpacity>
           <TouchableOpacity style={styles.manageRow} onPress={() => setModal("categories")}>
             <Text style={styles.manageText}>分类管理</Text>
             <Text style={styles.manageArrow}>›</Text>
@@ -401,9 +445,7 @@ export default function Us({ navigation }: { navigation?: any }) {
             ))}
             <Text style={styles.sectionTitle}>当前账本 ID</Text>
             <Text selectable style={styles.selectableId}>{ledgerId || "未连接"}</Text>
-            <Text style={styles.hint}>
-              {statusText[syncStatus]}。把同一个账本 ID 告诉对方，两台手机即可共享记账与待办。
-            </Text>
+            <Text style={styles.hint}>{statusText[syncStatus]}</Text>
             <TouchableOpacity style={styles.closeBtn} onPress={() => setModal("none")}>
               <Text style={styles.closeText}>关闭</Text>
             </TouchableOpacity>
@@ -415,13 +457,38 @@ export default function Us({ navigation }: { navigation?: any }) {
       <Modal transparent animationType="fade" visible={modal === "export"} onRequestClose={() => setModal("none")}>
         <Pressable style={styles.mask} onPress={() => setModal("none")}>
           <Pressable style={styles.sheet} onPress={() => {}}>
-            <Text style={styles.sheetTitle}>数据导出（CSV）</Text>
+            <Text style={styles.sheetTitle}>数据导出</Text>
             <Text style={styles.hint}>
-              共 {transactions.length} 笔明细、{todos.length} 条待办。长按下方内容可全选复制，粘贴到表格或备忘录即可。
+              {scopeLabel} · {scopedTx.length} 笔明细、{scopedTodos.length} 条待办 · 约 {approxKB} KB
             </Text>
+            <View style={styles.seg}>
+              {(["all", "year", "month"] as const).map((k) => {
+                const sel = exportScope === k;
+                return (
+                  <TouchableOpacity
+                    key={k}
+                    style={[styles.segBtn, sel && styles.segBtnOn]}
+                    onPress={() => setExportScope(k)}
+                  >
+                    <Text style={[styles.segText, sel && styles.segTextOn]}>
+                      {k === "all" ? "全部" : k === "year" ? "本年" : "本月"}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.btnRow}>
+              <TouchableOpacity style={styles.smallBtn} onPress={() => saveCsv(txCsv, "明细")}>
+                <Text style={styles.smallBtnText}>导出明细 CSV</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.smallBtn} onPress={() => saveCsv(todoCsv, "待办")}>
+                <Text style={styles.smallBtnText}>导出待办 CSV</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={styles.hint}>Excel 可直接打开；本机生成，无条数限制，无需联网或付费。</Text>
             <TextInput
               style={styles.csvBox}
-              value={csv}
+              value={txCsv}
               editable={false}
               multiline
               selectTextOnFocus
@@ -469,6 +536,23 @@ const styles = StyleSheet.create({
   },
   cardTitle: { fontSize: 15, fontWeight: "600", color: theme.textPrimary },
   hint: { fontSize: 12.5, color: theme.textMuted, lineHeight: 18 },
+  seg: {
+    flexDirection: "row",
+    backgroundColor: theme.bgScreen,
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  segBtn: {
+    flex: 1,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segBtnOn: { backgroundColor: theme.bgCard },
+  segText: { fontSize: 12.5, color: theme.textSecondary },
+  segTextOn: { color: theme.rabbitPink, fontWeight: "600" },
   inputRow: { flexDirection: "row", gap: 10, marginTop: 4 },
   input: {
     flex: 1,

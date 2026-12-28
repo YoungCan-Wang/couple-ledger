@@ -3,6 +3,8 @@ import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
 import { type Transaction, type Todo, type Reminders, todayISO, uid } from "./types";
+import type { OwnerKey } from "./theme";
+import { detectDeviceOwner } from "./device";
 import {
   anonymousSignIn,
   clearCloudBaseSession,
@@ -20,7 +22,8 @@ interface State {
   reminders: Reminders;
   quote: string; // 旧版常驻金句（已由 src/quotes.ts 按日期动态轮换替代）
   ledgerId: string; // 共享账本 ID（双人配对用）
-  /** 以下三项仅保存在本机，不同步给另一半：只让 vivo 手机弹通知 */
+  /** 本机偏好设置 */
+  identity: "auto" | "rabbit" | "tiger";
   reminderDevice: boolean;
   reminderTimes: { morning: string; evening: string; weather: string };
   city: string;
@@ -31,12 +34,14 @@ interface State {
   connect: () => Promise<void>;
   disconnect: () => void;
   addTransaction: (t: Omit<Transaction, "id" | "createdAt">) => void;
+  updateTransaction: (id: string, patch: Partial<Omit<Transaction, "id" | "createdAt">>) => void;
   deleteTransaction: (id: string) => void;
   addTodo: (text: string, dueDate?: string) => void;
   toggleTodo: (id: string) => void;
   deleteTodo: (id: string) => void;
   carryOverTodos: () => void;
   setReminder: (key: keyof Reminders, value: boolean) => void;
+  setIdentity: (value: "auto" | "rabbit" | "tiger") => void;
   setReminderDevice: (value: boolean) => void;
   setReminderTime: (key: keyof State["reminderTimes"], value: string) => void;
   setCity: (city: string) => void;
@@ -128,6 +133,7 @@ export const useStore = create<State>()(
       return {
         ...initialData(),
         ledgerId: "",
+        identity: "auto",
         reminderDevice: false,
         reminderTimes: { morning: "08:00", evening: "17:40", weather: "22:00" },
         city: "北京",
@@ -189,6 +195,14 @@ export const useStore = create<State>()(
           pushLedger({ transactions });
         },
 
+        updateTransaction: (id, patch) => {
+          const transactions = get().transactions.map((x) =>
+            x.id === id ? { ...x, ...patch } : x
+          );
+          set({ transactions });
+          pushLedger({ transactions });
+        },
+
         deleteTransaction: (id) => {
           const transactions = get().transactions.filter((x) => x.id !== id);
           set({ transactions });
@@ -236,6 +250,7 @@ export const useStore = create<State>()(
         setReminder: (key, value) =>
           set((s) => ({ reminders: { ...s.reminders, [key]: value } })),
 
+        setIdentity: (value) => set({ identity: value }),
         setReminderDevice: (value) => set({ reminderDevice: value }),
         setReminderTime: (key, value) =>
           set((s) => ({ reminderTimes: { ...s.reminderTimes, [key]: value } })),
@@ -251,24 +266,25 @@ export const useStore = create<State>()(
     {
       name: "couple-ledger-store",
       storage: createJSONStorage(() => AsyncStorage),
-      // v2：清除旧版示例流水与待办；v3：新增本机提醒设置（默认不提醒，由 vivo 手机手动开启）
-      version: 3,
+      // v2：清除旧版示例流水与待办；v3：新增本机提醒设置；v4：新增本机身份偏好
+      version: 4,
       migrate: (persisted: unknown, version: number): State => {
         const old = (persisted || {}) as Partial<State>;
         const base = version < 2 ? { ...old, transactions: [], todos: [] } : old;
         return {
           ...base,
+          identity: "auto",
           reminderDevice: false,
           reminderTimes: { morning: "08:00", evening: "17:40", weather: "22:00" },
           city: "北京",
         } as unknown as State;
       },
-      // syncStatus 不落盘；reminderDevice/reminderTimes/city 只存本机，不写入云端账本
       partialize: (s) => ({
         transactions: s.transactions,
         todos: s.todos,
         reminders: s.reminders,
         ledgerId: s.ledgerId,
+        identity: s.identity,
         reminderDevice: s.reminderDevice,
         reminderTimes: s.reminderTimes,
         city: s.city,
@@ -276,3 +292,9 @@ export const useStore = create<State>()(
     }
   )
 );
+
+/** 本机默认归属：按机型识别，也可在「我们」页指定 */
+export const getDefaultOwner = (): OwnerKey => {
+  const identity = useStore.getState().identity;
+  return identity === "auto" ? detectDeviceOwner() : identity;
+};

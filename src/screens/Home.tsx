@@ -11,10 +11,12 @@ import type { ParamListBase } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
+import { detectDeviceOwner } from "../device";
 import { theme, OWNER, categoryByKey } from "../theme";
 import { todayISO } from "../types";
 import Mascot from "../components/Mascot";
 import CategoryIcon from "../components/CategoryIcon";
+import DailyBrief from "../components/DailyBrief";
 import { getDailyQuote } from "../quotes";
 
 const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -30,6 +32,8 @@ export default function Home({
   navigation: BottomTabNavigationProp<ParamListBase>;
 }) {
   const transactions = useStore((s) => s.transactions);
+  const identity = useStore((s) => s.identity);
+  const myOwner = identity === "auto" ? detectDeviceOwner() : identity;
   const [quoteOffset, setQuoteOffset] = useState(0);
   const quote = getDailyQuote(quoteOffset);
 
@@ -65,7 +69,7 @@ export default function Home({
         <View style={styles.header}>
           <View>
             <Text style={styles.date}>{fmtDate()}</Text>
-            <Text style={styles.greet}>早安，小兔 ✦</Text>
+            <Text style={styles.greet}>你好，{OWNER[myOwner].name} ✦</Text>
           </View>
           <View style={styles.avatars}>
             <Mascot owner="rabbit" size={36} />
@@ -75,7 +79,10 @@ export default function Home({
           </View>
         </View>
 
-        {/* 每日一句（按日期自动轮换，常驻不推送） */}
+        {/* 今日速览：简报、明日天气与待办进度 */}
+        <DailyBrief onOpenDetail={() => navigation.navigate("DailyPush")} />
+
+        {/* 每日一句（按日期自动轮换） */}
         <View style={styles.quote}>
           <View style={styles.quoteHead}>
             <View style={styles.quoteTag}>
@@ -145,7 +152,7 @@ export default function Home({
         </View>
         {recent.length === 0 && (
           <View style={styles.emptyBox}>
-            <Text style={styles.empty}>还没有明细，点底部「＋」记下第一笔吧～</Text>
+            <Text style={styles.empty}>还没有明细</Text>
           </View>
         )}
         {recent.map((tx) => {
@@ -157,7 +164,12 @@ export default function Home({
             ? `${cat?.label || "未分类"} · ${ownerName} · ${tx.date}`
             : `${ownerName} · ${tx.date}`;
           return (
-            <View key={tx.id} style={styles.txItem}>
+            <TouchableOpacity
+              key={tx.id}
+              style={styles.txItem}
+              onPress={() => navigation.navigate("Add", { editId: tx.id })}
+              activeOpacity={0.75}
+            >
               <CategoryIcon categoryKey={tx.category} size={22} />
               <View style={styles.txInfo}>
                 <Text style={styles.txCat} numberOfLines={2}>
@@ -173,7 +185,7 @@ export default function Home({
               >
                 {isIncome ? "+" : "-"}¥ {money(tx.amount)}
               </Text>
-            </View>
+            </TouchableOpacity>
           );
         })}
         <View style={{ height: 110 }} />

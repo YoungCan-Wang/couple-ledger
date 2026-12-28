@@ -7,9 +7,9 @@ import {
   TouchableOpacity,
   Modal,
   Pressable,
-  Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
+import { useNavigation } from "@react-navigation/native";
 
 import { useStore } from "../store";
 import { theme, OWNER, CATEGORIES, categoryByKey } from "../theme";
@@ -28,8 +28,8 @@ const shiftMonth = (y: number, m: number, delta: number): YM => {
 };
 
 export default function Ledger() {
+  const navigation = useNavigation<any>();
   const transactions = useStore((s) => s.transactions);
-  const deleteTransaction = useStore((s) => s.deleteTransaction);
   const now = new Date();
   const nowY = now.getFullYear();
   const nowM = now.getMonth() + 1;
@@ -92,15 +92,6 @@ export default function Ledger() {
     setPickerOpen(false);
   };
 
-  const confirmDelete = (tx: (typeof sortedTx)[number]) => {
-    const cat = categoryByKey(tx.category);
-    const title = tx.note?.trim() || cat?.label || "未分类";
-    Alert.alert("删除明细", `确定删除「${title}」 ¥ ${money(tx.amount)} 吗？`, [
-      { text: "取消", style: "cancel" },
-      { text: "删除", style: "destructive", onPress: () => deleteTransaction(tx.id) },
-    ]);
-  };
-
   return (
     <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
@@ -149,7 +140,6 @@ export default function Ledger() {
         {monthTx.length === 0 && (
           <View style={styles.emptyBox}>
             <Text style={styles.empty}>{cursor.year}年{cursor.month}月还没有记录</Text>
-            <Text style={styles.emptySub}>点底部「＋」记下第一笔吧～</Text>
           </View>
         )}
 
@@ -234,7 +224,7 @@ export default function Ledger() {
         <View style={styles.card}>
           <View style={styles.cmpHead}>
             <Text style={styles.cardTitle}>本月明细</Text>
-            <Text style={styles.cmpSub}>共 {sortedTx.length} 笔 · 点条目可删除</Text>
+            <Text style={styles.cmpSub}>共 {sortedTx.length} 笔 · 点条目可编辑</Text>
           </View>
           {sortedTx.length === 0 ? (
             <Text style={styles.empty}>本月暂无明细</Text>
@@ -252,7 +242,7 @@ export default function Ledger() {
                   <TouchableOpacity
                     key={tx.id}
                     style={styles.txItem}
-                    onPress={() => confirmDelete(tx)}
+                    onPress={() => navigation.navigate("Add", { editId: tx.id })}
                     activeOpacity={0.75}
                   >
                     <CategoryIcon categoryKey={tx.category} size={20} />

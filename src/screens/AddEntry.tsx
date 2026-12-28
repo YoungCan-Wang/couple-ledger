@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -6,42 +6,111 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
+  Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation, useRoute } from "@react-navigation/native";
 
-import { useStore } from "../store";
+import { getDefaultOwner, useStore } from "../store";
 import { theme, OWNER, type OwnerKey, CATEGORIES } from "../theme";
 import { todayISO } from "../types";
 import Mascot from "../components/Mascot";
 import CategoryIcon from "../components/CategoryIcon";
 
 const OWNERS: OwnerKey[] = ["rabbit", "tiger", "shared"];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const isValidDate = (s: string) => {
+  if (!DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00`);
+  return !Number.isNaN(d.getTime()) && d.getFullYear() === Number(s.slice(0, 4))
+    && d.getMonth() + 1 === Number(s.slice(5, 7))
+    && d.getDate() === Number(s.slice(8, 10));
+};
 
 export default function AddEntry() {
   const navigation = useNavigation<any>();
+  const route = useRoute<any>();
+  const transactions = useStore((s) => s.transactions);
   const addTransaction = useStore((s) => s.addTransaction);
+  const updateTransaction = useStore((s) => s.updateTransaction);
+  const deleteTransaction = useStore((s) => s.deleteTransaction);
 
-  const [owner, setOwner] = useState<OwnerKey>("rabbit");
+  const editId: string | undefined = route.params?.editId;
+  const editing = editId ? transactions.find((t) => t.id === editId) : undefined;
+
+  const [owner, setOwner] = useState<OwnerKey>(getDefaultOwner());
   const [type, setType] = useState<"expense" | "income">("expense");
   const [amount, setAmount] = useState("");
   const [category, setCategory] = useState("food");
   const [note, setNote] = useState("");
+  const [date, setDate] = useState(todayISO());
+
+  // 每次进入「记一笔」按本机默认身份重置；进入编辑时载入该笔内容
+  useFocusEffect(
+    useCallback(() => {
+      const tx = editId ? transactions.find((t) => t.id === editId) : undefined;
+      if (tx) {
+        setOwner(tx.owner);
+        setType(tx.type);
+        setAmount(String(tx.amount));
+        setCategory(tx.category);
+        setNote(tx.note || "");
+        setDate(tx.date);
+      } else {
+        setOwner(getDefaultOwner());
+        setType("expense");
+        setAmount("");
+        setCategory("food");
+        setNote("");
+        setDate(todayISO());
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editId])
+  );
 
   const cats = CATEGORIES.filter((c) => c.type === type);
 
   const save = () => {
     const val = parseFloat(amount);
-    if (!val || val <= 0) return;
-    addTransaction({
+    if (!val || val <= 0) {
+      Alert.alert("请输入金额", "金额需要大于 0。");
+      return;
+    }
+    if (!isValidDate(date)) {
+      Alert.alert("日期格式有误", "请按 年-月-日 填写，例如 2026-12-28。");
+      return;
+    }
+    const patch = {
       owner,
       type,
-      category,
+      category: cats.some((c) => c.key === category) ? category : cats[0]?.key || "other",
       amount: val,
-      note: note || undefined,
-      date: todayISO(),
-    });
-    navigation.navigate("Home");
+      note: note.trim() || undefined,
+      date,
+    };
+    if (editId) {
+      updateTransaction(editId, patch);
+      navigation.goBack();
+    } else {
+      addTransaction(patch);
+      navigation.navigate("Home");
+    }
+  };
+
+  const confirmDelete = () => {
+    if (!editId) return;
+    Alert.alert("删除明细", "确定删除这笔记录吗？", [
+      { text: "取消", style: "cancel" },
+      {
+        text: "删除",
+        style: "destructive",
+        onPress: () => {
+          deleteTransaction(editId);
+          navigation.goBack();
+        },
+      },
+    ]);
   };
 
   return (
@@ -50,14 +119,14 @@ export default function AddEntry() {
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <Text style={styles.navCancel}>取消</Text>
         </TouchableOpacity>
-        <Text style={styles.navTitle}>记一笔</Text>
+        <Text style={styles.navTitle}>{editId ? "编辑明细" : "记一笔"}</Text>
         <TouchableOpacity onPress={save}>
           <Text style={[styles.navSave, { color: theme.rabbitPink }]}>保存</Text>
         </TouchableOpacity>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {/* 账户选择 */}
+        {/* 归属选择 */}
         <View style={styles.seg}>
           {OWNERS.map((o) => {
             const sel = owner === o;
@@ -131,7 +200,7 @@ export default function AddEntry() {
           })}
         </View>
 
-        {/* 备注 / 日期 */}
+        {/* 备注 */}
         <View style={styles.field}>
           <Text style={styles.fieldIcon}>✏️</Text>
           <TextInput
@@ -143,9 +212,22 @@ export default function AddEntry() {
             multiline
           />
         </View>
+
+        {/* 日期（新增与编辑均可修改） */}
         <View style={styles.field}>
           <Text style={styles.fieldIcon}>📅</Text>
-          <Text style={styles.fieldText}>今天 {todayISO()}</Text>
+          <TextInput
+            style={styles.fieldInput}
+            value={date}
+            onChangeText={setDate}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor={theme.textMuted}
+            keyboardType="numbers-and-punctuation"
+            maxLength={10}
+          />
+          <TouchableOpacity onPress={() => setDate(todayISO())} hitSlop={8}>
+            <Text style={styles.link}>今天</Text>
+          </TouchableOpacity>
         </View>
 
         <TouchableOpacity onPress={save} activeOpacity={0.9}>
@@ -153,6 +235,12 @@ export default function AddEntry() {
             <Text style={styles.saveText}>保存</Text>
           </LinearGradient>
         </TouchableOpacity>
+
+        {editId && (
+          <TouchableOpacity onPress={confirmDelete} style={styles.deleteBtn}>
+            <Text style={styles.deleteText}>删除这笔明细</Text>
+          </TouchableOpacity>
+        )}
         <View style={{ height: 30 }} />
       </ScrollView>
     </View>
@@ -219,7 +307,7 @@ const styles = StyleSheet.create({
   },
   fieldIcon: { fontSize: 16 },
   fieldInput: { flex: 1, fontSize: 14, color: theme.textPrimary },
-  fieldText: { flex: 1, fontSize: 14, color: theme.textPrimary },
+  link: { fontSize: 13, color: theme.rabbitPink, fontWeight: "600" },
   saveBtn: {
     height: 56,
     borderRadius: 100,
@@ -232,4 +320,6 @@ const styles = StyleSheet.create({
     elevation: 5,
   },
   saveText: { fontSize: 17, fontWeight: "600", color: "#fff" },
+  deleteBtn: { alignItems: "center", paddingVertical: 14 },
+  deleteText: { fontSize: 14, color: theme.coral },
 });

@@ -112,7 +112,7 @@ export const sendTestNotification = async (city: string) => {
     identifier: "daily-test",
     content: {
       title: "琪恺得胜 · 提醒测试",
-      body: `本机每日提醒已开启（天气城市：${city || "北京"}）。早安简报、待办总结与明日天气会按设定时间弹出。`,
+      body: `每日提醒已开启，天气城市：${city || "北京"}。`,
       sound: "default",
       data: { screen: "DailyPush" },
     },
@@ -139,7 +139,7 @@ export const refreshDailyReminders = async (params: {
   await cancelDailyReminders();
 
   if (!params.enabled) {
-    return { scheduled: 0, permission: false, reason: "本机未开启提醒（仅 vivo 手机开启）" };
+    return { scheduled: 0, permission: false, reason: "每日提醒未开启" };
   }
 
   const granted = await requestPermission();
