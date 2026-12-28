@@ -18,8 +18,12 @@ interface State {
   transactions: Transaction[];
   todos: Todo[];
   reminders: Reminders;
-  quote: string; // 首页常驻金句（不推送）
+  quote: string; // 旧版常驻金句（已由 src/quotes.ts 按日期动态轮换替代）
   ledgerId: string; // 共享账本 ID（双人配对用）
+  /** 以下三项仅保存在本机，不同步给另一半：只让 vivo 手机弹通知 */
+  reminderDevice: boolean;
+  reminderTimes: { morning: string; evening: string; weather: string };
+  city: string;
   syncStatus: SyncStatus;
   syncError: string;
   // 操作
@@ -33,6 +37,9 @@ interface State {
   deleteTodo: (id: string) => void;
   carryOverTodos: () => void;
   setReminder: (key: keyof Reminders, value: boolean) => void;
+  setReminderDevice: (value: boolean) => void;
+  setReminderTime: (key: keyof State["reminderTimes"], value: string) => void;
+  setCity: (city: string) => void;
   clearAllData: () => void;
 }
 
@@ -121,6 +128,9 @@ export const useStore = create<State>()(
       return {
         ...initialData(),
         ledgerId: "",
+        reminderDevice: false,
+        reminderTimes: { morning: "08:00", evening: "17:40", weather: "22:00" },
+        city: "北京",
         syncStatus: "local",
         syncError: "",
 
@@ -226,6 +236,11 @@ export const useStore = create<State>()(
         setReminder: (key, value) =>
           set((s) => ({ reminders: { ...s.reminders, [key]: value } })),
 
+        setReminderDevice: (value) => set({ reminderDevice: value }),
+        setReminderTime: (key, value) =>
+          set((s) => ({ reminderTimes: { ...s.reminderTimes, [key]: value } })),
+        setCity: (city) => set({ city: city.trim() || "北京" }),
+
         // 一键清空账本（本地 + 云端已同步的账本）
         clearAllData: () => {
           set({ transactions: [], todos: [] });
@@ -236,22 +251,27 @@ export const useStore = create<State>()(
     {
       name: "couple-ledger-store",
       storage: createJSONStorage(() => AsyncStorage),
-      // v2：清除旧版本预置的示例流水与示例待办，保留账本 ID、提醒与金句设置
-      version: 2,
+      // v2：清除旧版示例流水与待办；v3：新增本机提醒设置（默认不提醒，由 vivo 手机手动开启）
+      version: 3,
       migrate: (persisted: unknown, version: number): State => {
         const old = (persisted || {}) as Partial<State>;
-        if (version < 2) {
-          return { ...old, transactions: [], todos: [] } as unknown as State;
-        }
-        return old as unknown as State;
+        const base = version < 2 ? { ...old, transactions: [], todos: [] } : old;
+        return {
+          ...base,
+          reminderDevice: false,
+          reminderTimes: { morning: "08:00", evening: "17:40", weather: "22:00" },
+          city: "北京",
+        } as unknown as State;
       },
-      // syncStatus 不落盘：重启后先回到 local，再按 ledgerId 重连
+      // syncStatus 不落盘；reminderDevice/reminderTimes/city 只存本机，不写入云端账本
       partialize: (s) => ({
         transactions: s.transactions,
         todos: s.todos,
         reminders: s.reminders,
-        quote: s.quote,
         ledgerId: s.ledgerId,
+        reminderDevice: s.reminderDevice,
+        reminderTimes: s.reminderTimes,
+        city: s.city,
       }),
     }
   )

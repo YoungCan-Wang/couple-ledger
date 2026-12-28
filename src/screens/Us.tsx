@@ -11,6 +11,7 @@ import {
   Alert,
   Modal,
   TouchableOpacity,
+  Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
@@ -18,23 +19,42 @@ import { useStore } from "../store";
 import { theme, OWNER, CATEGORIES } from "../theme";
 import Mascot from "../components/Mascot";
 import CategoryIcon from "../components/CategoryIcon";
+import {
+  requestPermission,
+  openExactAlarmSettings,
+  openNotificationSettings,
+  refreshDailyReminders,
+  sendTestNotification,
+  type ReminderTimes,
+} from "../notifications";
 
-const TOGGLES: { key: keyof ReturnType<typeof useStore.getState>["reminders"]; label: string; time: string }[] = [
-  { key: "morning", label: "早安简报", time: "08:00" },
-  { key: "evening", label: "晚间总结", time: "17:40" },
-  { key: "weather", label: "明日天气", time: "22:00" },
-  { key: "quote", label: "每日一句", time: "07:00（已关闭提醒）" },
+const TOGGLES: { key: "morning" | "evening" | "weather"; label: string }[] = [
+  { key: "morning", label: "早安简报" },
+  { key: "evening", label: "待办总结" },
+  { key: "weather", label: "明日天气" },
 ];
 
 type ModalKind = "none" | "categories" | "members" | "export";
 
 const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+const validTime = (s: string) => /^([01]?\d|2[0-3]):[0-5]\d$/.test(s.trim());
 
-export default function Us() {
+export default function Us({ navigation }: { navigation?: any }) {
   const reminders = useStore((s) => s.reminders);
   const setReminder = useStore((s) => s.setReminder);
   const transactions = useStore((s) => s.transactions);
   const todos = useStore((s) => s.todos);
+
+  // 本机提醒设置（不同步到云端）
+  const reminderDevice = useStore((s) => s.reminderDevice);
+  const setReminderDevice = useStore((s) => s.setReminderDevice);
+  const reminderTimes = useStore((s) => s.reminderTimes);
+  const setReminderTime = useStore((s) => s.setReminderTime);
+  const city = useStore((s) => s.city);
+  const setCity = useStore((s) => s.setCity);
+  const [cityDraft, setCityDraft] = useState(city);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
 
   // 共享账本配对
   const ledgerId = useStore((s) => s.ledgerId);
@@ -46,6 +66,84 @@ export default function Us() {
   const clearAllData = useStore((s) => s.clearAllData);
 
   const [modal, setModal] = useState<ModalKind>("none");
+
+  const reschedule = async (override?: Partial<{
+    enabled: boolean;
+    reminders: typeof reminders;
+    times: ReminderTimes;
+    city: string;
+  }>) => {
+    const s = useStore.getState();
+    const res = await refreshDailyReminders({
+      enabled: override?.enabled ?? s.reminderDevice,
+      reminders: override?.reminders ?? s.reminders,
+      times: override?.times ?? s.reminderTimes,
+      city: override?.city ?? s.city,
+      todos: s.todos,
+      transactions: s.transactions,
+    });
+    setNotice(
+      res.reason
+        ? res.reason
+        : `已排定 ${res.scheduled} 条系统定时通知（按本机时间，仅本机生效）`
+    );
+    return res;
+  };
+
+  const toggleDevice = async (value: boolean) => {
+    if (!value) {
+      setReminderDevice(false);
+      await reschedule({ enabled: false });
+      setNotice("本机提醒已关闭；另一半手机不受影响");
+      return;
+    }
+    if (Platform.OS === "android") {
+      const ok = await requestPermission();
+      if (!ok) {
+        Alert.alert(
+          "需要通知权限",
+          "请在弹出的系统设置里允许「小两口记账」发送通知，并建议同时允许锁屏通知与后台运行。",
+          [{ text: "去设置", onPress: openNotificationSettings }, { text: "取消", style: "cancel" }]
+        );
+        return;
+      }
+    }
+    setReminderDevice(true);
+    setBusy(true);
+    await reschedule({ enabled: true });
+    setBusy(false);
+    if (Platform.OS === "android") {
+      Alert.alert(
+        "精确闹钟（建议开启）",
+        "为保证 08:00 / 17:40 / 22:00 准时弹出，请在系统设置里允许「精确闹钟」，并把本 App 加入后台高耗电白名单。",
+        [{ text: "去设置", onPress: openExactAlarmSettings }, { text: "稍后" }]
+      );
+    }
+  };
+
+  const changeTime = (key: keyof ReminderTimes, value: string) => {
+    setReminderTime(key, value);
+    if (validTime(value)) {
+      setTimeout(() => reschedule({ times: { ...reminderTimes, [key]: value } }), 300);
+    }
+  };
+
+  const toggleReminder = (key: "morning" | "evening" | "weather", value: boolean) => {
+    setReminder(key, value);
+    setTimeout(() => reschedule({ reminders: { ...reminders, [key]: value } }), 200);
+  };
+
+  const testNotify = async () => {
+    const ok = await sendTestNotification(city);
+    if (!ok) {
+      Alert.alert("未获得通知权限", "请先在手机系统设置里允许本 App 发送通知。", [
+        { text: "去设置", onPress: openNotificationSettings },
+        { text: "取消", style: "cancel" },
+      ]);
+    } else {
+      setNotice("测试通知已发出，请下拉通知栏查看");
+    }
+  };
 
   const confirmClear = () =>
     Alert.alert(
@@ -141,27 +239,102 @@ export default function Us() {
           </View>
         </View>
 
-        {/* 每日提醒 */}
+        {/* 本机提醒（仅提醒设备开启，三星手机保持关闭） */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>每日提醒</Text>
-          {TOGGLES.map((tg) => (
-            <View key={tg.key} style={styles.row}>
-              <Text style={styles.rowText}>
-                {tg.label}  {tg.time}
-              </Text>
+          <Text style={styles.cardTitle}>本机每日提醒</Text>
+          <Text style={styles.hint}>
+            这是「本机设置」，不会同步给另一半。请在你的 vivo 手机上打开；老公的三星手机保持关闭，就不会弹简报、待办总结与明日天气。
+          </Text>
+          <View style={styles.row}>
+            <Text style={styles.rowText}>本机开启系统通知</Text>
+            {busy ? (
+              <ActivityIndicator size="small" color={theme.rabbitPink} />
+            ) : (
               <Switch
-                value={reminders[tg.key]}
-                onValueChange={(v) => setReminder(tg.key, v)}
+                value={reminderDevice}
+                onValueChange={toggleDevice}
                 trackColor={{ false: theme.border, true: theme.mint }}
                 thumbColor="#fff"
               />
-            </View>
-          ))}
-          <Text style={styles.hint}>当前仅保存偏好设置，尚未接入系统定时推送；新闻与天气为示例内容。</Text>
+            )}
+          </View>
+          {reminderDevice && (
+            <>
+              {TOGGLES.map((tg) => (
+                <View key={tg.key} style={styles.row}>
+                  <Text style={styles.rowText}>{tg.label}</Text>
+                  <View style={styles.timeRow}>
+                    <TextInput
+                      style={styles.timeInput}
+                      value={reminderTimes[tg.key]}
+                      onChangeText={(v) => changeTime(tg.key, v)}
+                      placeholder="HH:MM"
+                      placeholderTextColor={theme.textMuted}
+                      keyboardType="numbers-and-punctuation"
+                      maxLength={5}
+                    />
+                    <Switch
+                      value={reminders[tg.key]}
+                      onValueChange={(v) => toggleReminder(tg.key, v)}
+                      trackColor={{ false: theme.border, true: theme.mint }}
+                      thumbColor="#fff"
+                    />
+                  </View>
+                </View>
+              ))}
+              <View style={styles.row}>
+                <Text style={styles.rowText}>天气城市</Text>
+                <View style={styles.timeRow}>
+                  <TextInput
+                    style={styles.cityInput}
+                    value={cityDraft}
+                    onChangeText={setCityDraft}
+                    onBlur={() => {
+                      setCity(cityDraft);
+                      setTimeout(() => reschedule({ city: cityDraft.trim() || "北京" }), 200);
+                    }}
+                    placeholder="如 上海"
+                    placeholderTextColor={theme.textMuted}
+                  />
+                  <TouchableOpacity
+                    onPress={() => {
+                      setCity(cityDraft);
+                      reschedule({ city: cityDraft.trim() || "北京" });
+                    }}
+                  >
+                    <Text style={styles.linkText}>应用</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+              <View style={styles.btnRow}>
+                <TouchableOpacity style={styles.smallBtn} onPress={testNotify}>
+                  <Text style={styles.smallBtnText}>发一条测试通知</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.smallBtn} onPress={openExactAlarmSettings}>
+                  <Text style={styles.smallBtnText}>精确闹钟权限</Text>
+                </TouchableOpacity>
+              </View>
+              <TouchableOpacity onPress={openNotificationSettings}>
+                <Text style={styles.linkText}>打开系统通知设置（锁屏通知 / 后台白名单）</Text>
+              </TouchableOpacity>
+            </>
+          )}
+          {!!notice && <Text style={styles.notice}>{notice}</Text>}
+          <View style={styles.row}>
+            <Text style={styles.rowText}>每日一句 · 每天自动更新</Text>
+            <Text style={styles.offText}>不提醒</Text>
+          </View>
+          <Text style={styles.hint}>
+            通知为真实系统推送，内容取自实时新闻源、Open-Meteo 天气与两人共享账本；不与其他 App 互通数据。vivo 需将本 App 加入后台白名单以保证准时。
+          </Text>
         </View>
 
         {/* 管理区 */}
         <View style={styles.manage}>
+          <TouchableOpacity style={styles.manageRow} onPress={() => navigation?.navigate("DailyPush")}>
+            <Text style={styles.manageText}>每日推送 · 实时简报与天气</Text>
+            <Text style={styles.manageArrow}>›</Text>
+          </TouchableOpacity>
           <TouchableOpacity style={styles.manageRow} onPress={() => setModal("categories")}>
             <Text style={styles.manageText}>分类管理</Text>
             <Text style={styles.manageArrow}>›</Text>
@@ -330,6 +503,42 @@ const styles = StyleSheet.create({
   statusError: { color: theme.tigerOrange },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   rowText: { fontSize: 14, color: theme.textPrimary },
+  timeRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  timeInput: {
+    width: 68,
+    backgroundColor: theme.bgScreen,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.border,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    textAlign: "center",
+    fontSize: 13,
+    color: theme.textPrimary,
+  },
+  cityInput: {
+    width: 100,
+    backgroundColor: theme.bgScreen,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: theme.border,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 13,
+    color: theme.textPrimary,
+  },
+  btnRow: { flexDirection: "row", gap: 10 },
+  smallBtn: {
+    flex: 1,
+    backgroundColor: theme.rabbitPinkSoft,
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  smallBtnText: { fontSize: 12.5, fontWeight: "600", color: theme.rabbitPink },
+  linkText: { fontSize: 12.5, color: theme.rabbitPink, fontWeight: "600" },
+  notice: { fontSize: 12, color: theme.mint, lineHeight: 18 },
+  offText: { fontSize: 12, color: theme.textMuted },
   manage: {
     backgroundColor: theme.bgCard,
     borderRadius: theme.radiusCard,

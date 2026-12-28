@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -15,6 +15,7 @@ import { theme, OWNER, categoryByKey } from "../theme";
 import { todayISO } from "../types";
 import Mascot from "../components/Mascot";
 import CategoryIcon from "../components/CategoryIcon";
+import { getDailyQuote } from "../quotes";
 
 const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -29,7 +30,8 @@ export default function Home({
   navigation: BottomTabNavigationProp<ParamListBase>;
 }) {
   const transactions = useStore((s) => s.transactions);
-  const quote = useStore((s) => s.quote);
+  const [quoteOffset, setQuoteOffset] = useState(0);
+  const quote = getDailyQuote(quoteOffset);
 
   const now = new Date();
   const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -73,13 +75,22 @@ export default function Home({
           </View>
         </View>
 
-        {/* 每日一句（常驻，不推送） */}
+        {/* 每日一句（按日期自动轮换，常驻不推送） */}
         <View style={styles.quote}>
-          <View style={styles.quoteTag}>
-            <Text style={styles.quoteTagText}>今日灵感</Text>
+          <View style={styles.quoteHead}>
+            <View style={styles.quoteTag}>
+              <Text style={styles.quoteTagText}>今日一句 · 每日自动更新</Text>
+            </View>
+            <TouchableOpacity
+              onPress={() => setQuoteOffset((n) => n + 1)}
+              hitSlop={10}
+              activeOpacity={0.65}
+            >
+              <Text style={styles.quoteMore}>换一句 ›</Text>
+            </TouchableOpacity>
           </View>
-          <Text style={styles.quoteText}>“{quote}”</Text>
-          <Text style={styles.quoteAuthor}>—— 木心《从前慢》</Text>
+          <Text style={styles.quoteText}>“{quote.text}”</Text>
+          <Text style={styles.quoteAuthor}>—— {quote.author}</Text>
         </View>
 
         {/* 本月结余 */}
@@ -197,6 +208,8 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   quoteTagText: { fontSize: 11, fontWeight: "600", color: theme.lilac },
+  quoteHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  quoteMore: { fontSize: 12, color: theme.rabbitPink, fontWeight: "600" },
   quoteText: { fontSize: 16, fontWeight: "500", color: theme.textPrimary, lineHeight: 26 },
   quoteAuthor: { fontSize: 12, color: theme.textSecondary, textAlign: "right" },
   hero: {

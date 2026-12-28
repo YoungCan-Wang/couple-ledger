@@ -3,7 +3,7 @@
     "owner": "qiqi77qiqi77s-team",
     "name": "小两口记账",
     "slug": "couple-ledger",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "orientation": "portrait",
     "scheme": "coupleledger",
     "userInterfaceStyle": "light",
@@ -22,11 +22,17 @@
       "adaptiveIcon": {
         "backgroundColor": "#FFF5F0"
       },
-      "permissions": ["RECEIVE_BOOT_COMPLETED", "POST_NOTIFICATIONS"]
+      "permissions": [
+        "RECEIVE_BOOT_COMPLETED",
+        "POST_NOTIFICATIONS",
+        "SCHEDULE_EXACT_ALARM",
+        "VIBRATE"
+      ]
     },
     "notification": {
       "color": "#FF7EA8"
     },
+    "plugins": ["expo-notifications"],
     "extra": {
       "eas": {
         "projectId": "19b8e09c-bfea-4ce5-8839-4e4949d4da7e"

@@ -13,6 +13,8 @@ const TABS = [
 ] as const;
 
 export default function BottomNav({ state, navigation }: any) {
+  // 每日推送等二级页不显示底部导航
+  if (state.index >= TABS.length) return null;
   return (
     <View style={styles.wrap}>
       <View style={styles.pill}>
