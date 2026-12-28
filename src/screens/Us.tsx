@@ -102,7 +102,7 @@ export default function Us({ navigation }: { navigation?: any }) {
       if (!ok) {
         Alert.alert(
           "需要通知权限",
-          "请在弹出的系统设置里允许「小两口记账」发送通知，并建议同时允许锁屏通知与后台运行。",
+          "请在弹出的系统设置里允许「琪恺得胜」发送通知，并建议同时允许锁屏通知与后台运行。",
           [{ text: "去设置", onPress: openNotificationSettings }, { text: "取消", style: "cancel" }]
         );
         return;

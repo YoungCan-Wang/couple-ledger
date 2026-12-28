@@ -111,7 +111,7 @@ export const sendTestNotification = async (city: string) => {
   await Notifications.scheduleNotificationAsync({
     identifier: "daily-test",
     content: {
-      title: "小两口记账 · 提醒测试",
+      title: "琪恺得胜 · 提醒测试",
       body: `本机每日提醒已开启（天气城市：${city || "北京"}）。早安简报、待办总结与明日天气会按设定时间弹出。`,
       sound: "default",
       data: { screen: "DailyPush" },
