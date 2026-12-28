@@ -1,5 +1,14 @@
-import React from "react";
-import { View, Text, ScrollView, StyleSheet, SafeAreaView } from "react-native";
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  StyleSheet,
+  SafeAreaView,
+  TouchableOpacity,
+  Modal,
+  Pressable,
+} from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
@@ -8,10 +17,29 @@ import { theme, OWNER, CATEGORIES } from "../theme";
 const money = (n: number) =>
   n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+type YM = { year: number; month: number };
+
+const ymKey = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
+
+const shiftMonth = (y: number, m: number, delta: number): YM => {
+  const d = new Date(y, m - 1 + delta, 1);
+  return { year: d.getFullYear(), month: d.getMonth() + 1 };
+};
+
 export default function Ledger() {
   const transactions = useStore((s) => s.transactions);
-  const month = new Date().getMonth();
-  const monthTx = transactions.filter((t) => new Date(t.date).getMonth() === month);
+  const now = new Date();
+  const nowY = now.getFullYear();
+  const nowM = now.getMonth() + 1;
+  const nowKey = ymKey(nowY, nowM);
+
+  const [cursor, setCursor] = useState<YM>({ year: nowY, month: nowM });
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  const key = ymKey(cursor.year, cursor.month);
+  const isThisMonth = key === nowKey;
+  const canNext = cursor.year < nowY || (cursor.year === nowY && cursor.month < nowM);
+  const monthTx = transactions.filter((t) => String(t.date).slice(0, 7) === key);
 
   const income = monthTx.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
   const expense = monthTx.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
@@ -23,6 +51,7 @@ export default function Ledger() {
   const tigerExp = monthTx
     .filter((t) => t.owner === "tiger" && t.type === "expense")
     .reduce((a, b) => a + b.amount, 0);
+  const bothExp = rabbitExp + tigerExp;
 
   // 支出分类 TOP
   const byCat: Record<string, number> = {};
@@ -42,19 +71,51 @@ export default function Ledger() {
     .forEach((t) => (byInc[t.category] = (byInc[t.category] || 0) + t.amount));
   const incomeCats = Object.entries(byInc).map(([key, val]) => ({ key, val }));
 
+  // 最近 24 个月（含本月），供月份选择器展示
+  const months: YM[] = [];
+  for (let i = 0; i < 24; i++) months.push(shiftMonth(nowY, nowM, -i));
+
+  const goPrev = () => setCursor((c) => shiftMonth(c.year, c.month, -1));
+  const goNext = () => {
+    if (canNext) setCursor((c) => shiftMonth(c.year, c.month, 1));
+  };
+  const backToNow = () => {
+    setCursor({ year: nowY, month: nowM });
+    setPickerOpen(false);
+  };
+
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Text style={styles.title}>本月账单</Text>
-          <View style={styles.monthChip}>
-            <Text style={styles.monthText}>{new Date().getFullYear()}年{month + 1}月 ▾</Text>
+          <Text style={styles.title}>{isThisMonth ? "本月账单" : "月度账单"}</Text>
+          <View style={styles.monthControl}>
+            <TouchableOpacity style={styles.arrowBtn} onPress={goPrev} hitSlop={8} activeOpacity={0.7}>
+              <Text style={styles.arrow}>‹</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.monthChip}
+              onPress={() => setPickerOpen(true)}
+              activeOpacity={0.7}
+              hitSlop={6}
+            >
+              <Text style={styles.monthText}>{cursor.year}年{cursor.month}月 ▾</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.arrowBtn, !canNext && styles.arrowDisabled]}
+              onPress={goNext}
+              disabled={!canNext}
+              hitSlop={8}
+              activeOpacity={0.7}
+            >
+              <Text style={[styles.arrow, !canNext && styles.arrowTextDisabled]}>›</Text>
+            </TouchableOpacity>
           </View>
         </View>
 
         {/* 结余卡片 */}
         <LinearGradient colors={["#6FB2F5", "#7B6CD9"]} style={styles.hero}>
-          <Text style={styles.heroLabel}>本月结余</Text>
+          <Text style={styles.heroLabel}>{isThisMonth ? "本月结余" : `${cursor.month}月结余`}</Text>
           <Text style={styles.heroAmount}>¥ {money(balance)}</Text>
           <View style={styles.heroRow}>
             <View style={{ flex: 1 }}>
@@ -68,23 +129,40 @@ export default function Ledger() {
           </View>
         </LinearGradient>
 
+        {monthTx.length === 0 && (
+          <View style={styles.emptyBox}>
+            <Text style={styles.empty}>{cursor.year}年{cursor.month}月还没有记录</Text>
+            <Text style={styles.emptySub}>点底部「＋」记下第一笔吧～</Text>
+          </View>
+        )}
+
         {/* 双人对比 */}
         <View style={styles.card}>
           <View style={styles.cmpHead}>
             <Text style={styles.cmpTitle}>谁花得更多？</Text>
-            <Text style={styles.cmpSub}>本月支出对比</Text>
+            <Text style={styles.cmpSub}>{cursor.month}月支出对比</Text>
           </View>
           <View style={styles.track}>
-            <View style={[styles.bar, { width: `${Math.min(100, (rabbitExp / (rabbitExp + tigerExp || 1)) * 100)}%`, backgroundColor: theme.rabbitPink }]} />
+            {bothExp > 0 && (
+              <View
+                style={[
+                  styles.bar,
+                  {
+                    width: `${Math.min(100, (rabbitExp / bothExp) * 100)}%`,
+                    backgroundColor: theme.rabbitPink,
+                  },
+                ]}
+              />
+            )}
           </View>
           <View style={styles.legend}>
             <View style={styles.legItem}>
               <View style={[styles.dot, { backgroundColor: theme.rabbitPink }]} />
-              <Text style={styles.legText}>小兔 ¥ {money(rabbitExp)}</Text>
+              <Text style={styles.legText}>{OWNER.rabbit.name} ¥ {money(rabbitExp)}</Text>
             </View>
             <View style={styles.legItem}>
               <View style={[styles.dot, { backgroundColor: theme.tigerOrange }]} />
-              <Text style={styles.legText}>小虎 ¥ {money(tigerExp)}</Text>
+              <Text style={styles.legText}>{OWNER.tiger.name} ¥ {money(tigerExp)}</Text>
             </View>
           </View>
         </View>
@@ -92,42 +170,89 @@ export default function Ledger() {
         {/* 支出分类 TOP5 */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>支出分类 TOP5</Text>
-          <View style={{ gap: 12 }}>
-            {top.map((c) => {
-              const cat = CATEGORIES.find((x) => x.key === c.key);
-              return (
-                <View key={c.key}>
-                  <View style={[styles.barTrack, { backgroundColor: cat?.soft }]}>
-                    <View style={[styles.bar, { width: `${(c.val / max) * 100}%`, backgroundColor: cat?.color }]} />
+          {top.length === 0 ? (
+            <Text style={styles.empty}>本月暂无支出</Text>
+          ) : (
+            <View style={{ gap: 12 }}>
+              {top.map((c) => {
+                const cat = CATEGORIES.find((x) => x.key === c.key);
+                return (
+                  <View key={c.key}>
+                    <View style={[styles.barTrack, { backgroundColor: cat?.soft }]}>
+                      <View style={[styles.bar, { width: `${(c.val / max) * 100}%`, backgroundColor: cat?.color }]} />
+                    </View>
+                    <View style={styles.barLabel}>
+                      <Text style={styles.barName}>{cat?.label}</Text>
+                      <Text style={styles.barVal}>¥ {money(c.val)}</Text>
+                    </View>
                   </View>
-                  <View style={styles.barLabel}>
-                    <Text style={styles.barName}>{cat?.label}</Text>
-                    <Text style={styles.barVal}>¥ {money(c.val)}</Text>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
+          )}
         </View>
 
         {/* 收入来源 */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>收入来源</Text>
-          <View style={styles.chips}>
-            {incomeCats.map((c) => {
-              const cat = CATEGORIES.find((x) => x.key === c.key);
-              return (
-                <View key={c.key} style={[styles.chip, { backgroundColor: cat?.soft }]}>
-                  <Text style={[styles.chipText, { color: cat?.color }]}>
-                    {cat?.label} ¥ {money(c.val)}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
+          {incomeCats.length === 0 ? (
+            <Text style={styles.empty}>本月暂无收入</Text>
+          ) : (
+            <View style={styles.chips}>
+              {incomeCats.map((c) => {
+                const cat = CATEGORIES.find((x) => x.key === c.key);
+                return (
+                  <View key={c.key} style={[styles.chip, { backgroundColor: cat?.soft }]}>
+                    <Text style={[styles.chipText, { color: cat?.color }]}>
+                      {cat?.label} ¥ {money(c.val)}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
         </View>
         <View style={{ height: 110 }} />
       </ScrollView>
+
+      {/* 月份选择器 */}
+      <Modal transparent animationType="fade" visible={pickerOpen} onRequestClose={() => setPickerOpen(false)}>
+        <Pressable style={styles.mask} onPress={() => setPickerOpen(false)}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <View style={styles.sheetHead}>
+              <Text style={styles.sheetTitle}>选择月份</Text>
+              <TouchableOpacity onPress={backToNow} hitSlop={8}>
+                <Text style={styles.sheetLink}>回到本月</Text>
+              </TouchableOpacity>
+            </View>
+            <View style={styles.grid}>
+              {months.map((m) => {
+                const selected = m.year === cursor.year && m.month === cursor.month;
+                return (
+                  <TouchableOpacity
+                    key={`${m.year}-${m.month}`}
+                    style={[styles.monthCell, selected && styles.monthCellOn]}
+                    onPress={() => {
+                      setCursor(m);
+                      setPickerOpen(false);
+                    }}
+                  >
+                    <Text style={[styles.monthCellText, selected && styles.monthCellTextOn]}>
+                      {m.month}月
+                    </Text>
+                    <Text style={[styles.monthCellYear, selected && styles.monthCellTextOn]}>
+                      {m.year}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <TouchableOpacity style={styles.closeBtn} onPress={() => setPickerOpen(false)}>
+              <Text style={styles.closeText}>关闭</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -137,8 +262,18 @@ const styles = StyleSheet.create({
   content: { padding: 20, gap: 18 },
   header: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   title: { fontSize: 20, fontWeight: "600", color: theme.textPrimary },
-  monthChip: { backgroundColor: theme.bgCard, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 6 },
-  monthText: { fontSize: 13, color: theme.textSecondary },
+  monthControl: { flexDirection: "row", alignItems: "center", gap: 4 },
+  arrowBtn: { paddingHorizontal: 6, paddingVertical: 6, justifyContent: "center", alignItems: "center" },
+  arrowDisabled: { opacity: 0.35 },
+  arrow: { fontSize: 24, color: theme.textPrimary, lineHeight: 24, marginTop: -3 },
+  arrowTextDisabled: { color: theme.textMuted },
+  monthChip: {
+    backgroundColor: theme.bgCard,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  monthText: { fontSize: 13, color: theme.rabbitPink, fontWeight: "600" },
   hero: {
     borderRadius: theme.radiusCard,
     padding: 24,
@@ -182,4 +317,39 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   chipText: { fontSize: 12 },
+  emptyBox: {
+    backgroundColor: theme.bgCard,
+    borderRadius: 16,
+    paddingVertical: 22,
+    alignItems: "center",
+    gap: 4,
+  },
+  empty: { fontSize: 13, color: theme.textMuted, textAlign: "center" },
+  emptySub: { fontSize: 12, color: theme.textMuted, textAlign: "center" },
+  mask: { flex: 1, backgroundColor: "rgba(40,30,45,0.42)", justifyContent: "center", alignItems: "center", padding: 20 },
+  sheet: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: theme.bgCard,
+    borderRadius: 22,
+    padding: 18,
+    gap: 14,
+  },
+  sheetHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  sheetTitle: { fontSize: 16, fontWeight: "600", color: theme.textPrimary },
+  sheetLink: { fontSize: 13, color: theme.rabbitPink, fontWeight: "600" },
+  grid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  monthCell: {
+    width: "22%",
+    borderRadius: 12,
+    backgroundColor: theme.bgScreen,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  monthCellOn: { backgroundColor: theme.rabbitPink },
+  monthCellText: { fontSize: 14, fontWeight: "600", color: theme.textPrimary },
+  monthCellYear: { fontSize: 10, color: theme.textMuted, marginTop: 2 },
+  monthCellTextOn: { color: "#fff" },
+  closeBtn: { alignItems: "center", paddingVertical: 10 },
+  closeText: { fontSize: 14, color: theme.textSecondary },
 });

@@ -33,6 +33,7 @@ interface State {
   deleteTodo: (id: string) => void;
   carryOverTodos: () => void;
   setReminder: (key: keyof Reminders, value: boolean) => void;
+  clearAllData: () => void;
 }
 
 // 模块级：当前云端账本与轮询（不进 store，避免重复渲染）
@@ -44,36 +45,13 @@ let lastAppliedAt = 0;
 let lastPushedAt = 0;
 let pollFails = 0;
 
-const yesterdayISO = (): string => {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-    d.getDate()
-  ).padStart(2, "0")}`;
-};
-
-const seed = () => {
-  const t = todayISO();
-  const y = yesterdayISO();
-  return {
-    transactions: [
-      { id: uid(), owner: "rabbit", type: "expense", category: "food", amount: 48, note: "午餐", date: t, createdAt: Date.now() - 3600_000 },
-      { id: uid(), owner: "tiger", type: "expense", category: "transport", amount: 24.5, note: "地铁", date: t, createdAt: Date.now() - 7200_000 },
-      { id: uid(), owner: "rabbit", type: "expense", category: "shopping", amount: 86, note: "日用品", date: t, createdAt: Date.now() - 9000_000 },
-      { id: uid(), owner: "shared", type: "income", category: "salary", amount: 6250, note: "工资", date: y, createdAt: Date.now() - 86400_000 },
-      { id: uid(), owner: "rabbit", type: "income", category: "idlefish", amount: 140, note: "闲置出手", date: y, createdAt: Date.now() - 90000_000 },
-    ] as Transaction[],
-    todos: [
-      { id: uid(), text: "去超市买牛奶和鸡蛋", done: false, dueDate: t, createdAt: Date.now() },
-      { id: uid(), text: "交物业费", done: false, dueDate: t, createdAt: Date.now() },
-      { id: uid(), text: "晨起读新闻 5 分钟", done: true, dueDate: t, createdAt: Date.now() },
-      { id: uid(), text: "整理衣柜", done: false, dueDate: y, createdAt: Date.now() },
-      { id: uid(), text: "给小虎打电话问加班", done: false, dueDate: y, createdAt: Date.now() },
-    ] as Todo[],
-    reminders: { morning: true, evening: true, weather: true, quote: false } as Reminders,
-    quote: "从前的日色变得慢，车，马，邮件都慢，一生只够爱一个人。",
-  };
-};
+/** 全新安装从空账本开始，不预置任何示例流水或待办 */
+const initialData = () => ({
+  transactions: [] as Transaction[],
+  todos: [] as Todo[],
+  reminders: { morning: true, evening: true, weather: true, quote: false } as Reminders,
+  quote: "从前的日色变得慢，车，马，邮件都慢，一生只够爱一个人。",
+});
 
 export const useStore = create<State>()(
   persist(
@@ -141,7 +119,7 @@ export const useStore = create<State>()(
       };
 
       return {
-        ...seed(),
+        ...initialData(),
         ledgerId: "",
         syncStatus: "local",
         syncError: "",
@@ -247,11 +225,26 @@ export const useStore = create<State>()(
 
         setReminder: (key, value) =>
           set((s) => ({ reminders: { ...s.reminders, [key]: value } })),
+
+        // 一键清空账本（本地 + 云端已同步的账本）
+        clearAllData: () => {
+          set({ transactions: [], todos: [] });
+          pushLedger({ transactions: [], todos: [] });
+        },
       };
     },
     {
       name: "couple-ledger-store",
       storage: createJSONStorage(() => AsyncStorage),
+      // v2：清除旧版本预置的示例流水与示例待办，保留账本 ID、提醒与金句设置
+      version: 2,
+      migrate: (persisted: unknown, version: number): State => {
+        const old = (persisted || {}) as Partial<State>;
+        if (version < 2) {
+          return { ...old, transactions: [], todos: [] } as unknown as State;
+        }
+        return old as unknown as State;
+      },
       // syncStatus 不落盘：重启后先回到 local，再按 ledgerId 重连
       partialize: (s) => ({
         transactions: s.transactions,

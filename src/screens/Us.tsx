@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, ScrollView, Switch, StyleSheet, SafeAreaView, TextInput, Pressable, ActivityIndicator } from "react-native";
+import { View, Text, ScrollView, Switch, StyleSheet, SafeAreaView, TextInput, Pressable, ActivityIndicator, Alert } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
@@ -24,6 +24,17 @@ export default function Us() {
   const setLedgerId = useStore((s) => s.setLedgerId);
   const connect = useStore((s) => s.connect);
   const disconnect = useStore((s) => s.disconnect);
+  const clearAllData = useStore((s) => s.clearAllData);
+
+  const confirmClear = () =>
+    Alert.alert(
+      "清空账本数据",
+      "将清空本机与云端的所有记账明细和待办，不可恢复。确定继续吗？",
+      [
+        { text: "取消", style: "cancel" },
+        { text: "确定清空", style: "destructive", onPress: clearAllData },
+      ]
+    );
 
   const statusText: Record<string, string> = {
     local: "仅本机（未同步）",
@@ -116,6 +127,10 @@ export default function Us() {
               <Text style={styles.manageArrow}>›</Text>
             </View>
           ))}
+          <Pressable style={styles.manageRow} onPress={confirmClear}>
+            <Text style={[styles.manageText, styles.manageDanger]}>清空账本数据</Text>
+            <Text style={styles.manageArrow}>›</Text>
+          </Pressable>
         </View>
         <View style={{ height: 110 }} />
       </ScrollView>
@@ -207,5 +222,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
   },
   manageText: { fontSize: 14, color: theme.textPrimary },
+  manageDanger: { color: theme.tigerOrange },
   manageArrow: { fontSize: 16, color: theme.textMuted, fontWeight: "600" },
 });

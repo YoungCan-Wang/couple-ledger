@@ -5,7 +5,10 @@ import {
   ScrollView,
   StyleSheet,
   SafeAreaView,
+  TouchableOpacity,
 } from "react-native";
+import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
+import type { ParamListBase } from "@react-navigation/native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
@@ -21,12 +24,17 @@ const fmtDate = () => {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${WEEK[d.getDay()]}`;
 };
 
-export default function Home() {
+export default function Home({
+  navigation,
+}: {
+  navigation: BottomTabNavigationProp<ParamListBase>;
+}) {
   const transactions = useStore((s) => s.transactions);
   const quote = useStore((s) => s.quote);
 
-  const month = new Date().getMonth();
-  const monthTx = transactions.filter((t) => new Date(t.date).getMonth() === month);
+  const now = new Date();
+  const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const monthTx = transactions.filter((t) => String(t.date).slice(0, 7) === ym);
   const income = monthTx.filter((t) => t.type === "income").reduce((a, b) => a + b.amount, 0);
   const expense = monthTx.filter((t) => t.type === "expense").reduce((a, b) => a + b.amount, 0);
   const balance = income - expense;
@@ -42,7 +50,9 @@ export default function Home() {
   const rabbitCount = todayTx.filter((x) => x.owner === "rabbit").length;
   const tigerCount = todayTx.filter((x) => x.owner === "tiger").length;
 
-  const recent = transactions.slice(0, 4);
+  const recent = [...transactions]
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 4);
 
   const money = (n: number) =>
     n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -115,8 +125,19 @@ export default function Home() {
         {/* 最近明细 */}
         <View style={styles.txHead}>
           <Text style={styles.txTitle}>最近明细</Text>
-          <Text style={styles.txMore}>查看全部 ›</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate("Ledger")}
+            hitSlop={10}
+            activeOpacity={0.65}
+          >
+            <Text style={styles.txMore}>查看全部 ›</Text>
+          </TouchableOpacity>
         </View>
+        {recent.length === 0 && (
+          <View style={styles.emptyBox}>
+            <Text style={styles.empty}>还没有明细，点底部「＋」记下第一笔吧～</Text>
+          </View>
+        )}
         {recent.map((tx) => {
           const cat = categoryByKey(tx.category);
           const ownerName = tx.owner === "shared" ? "共同" : OWNER[tx.owner].name;
@@ -200,7 +221,15 @@ const styles = StyleSheet.create({
   todayCount: { fontSize: 12, color: theme.textSecondary },
   txHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 4 },
   txTitle: { fontSize: 16, fontWeight: "600", color: theme.textPrimary },
-  txMore: { fontSize: 13, color: theme.textMuted },
+  txMore: { fontSize: 13, color: theme.rabbitPink, fontWeight: "600" },
+  emptyBox: {
+    backgroundColor: theme.bgCard,
+    borderRadius: 16,
+    paddingVertical: 26,
+    paddingHorizontal: 16,
+    alignItems: "center",
+  },
+  empty: { fontSize: 13, color: theme.textMuted, textAlign: "center" },
   txItem: {
     flexDirection: "row",
     alignItems: "center",
