@@ -4,15 +4,16 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
   Modal,
   Pressable,
+  Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
-import { theme, OWNER, CATEGORIES } from "../theme";
+import { theme, OWNER, CATEGORIES, categoryByKey } from "../theme";
+import CategoryIcon from "../components/CategoryIcon";
 
 const money = (n: number) =>
   n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -28,6 +29,7 @@ const shiftMonth = (y: number, m: number, delta: number): YM => {
 
 export default function Ledger() {
   const transactions = useStore((s) => s.transactions);
+  const deleteTransaction = useStore((s) => s.deleteTransaction);
   const now = new Date();
   const nowY = now.getFullYear();
   const nowM = now.getMonth() + 1;
@@ -53,25 +55,31 @@ export default function Ledger() {
     .reduce((a, b) => a + b.amount, 0);
   const bothExp = rabbitExp + tigerExp;
 
-  // 支出分类 TOP
+  // 支出分类：展示本月所有出现过的分类，按金额从高到低（不再限制 TOP5）
   const byCat: Record<string, number> = {};
   monthTx
     .filter((t) => t.type === "expense")
     .forEach((t) => (byCat[t.category] = (byCat[t.category] || 0) + t.amount));
-  const top = Object.entries(byCat)
-    .map(([key, val]) => ({ key, val }))
-    .sort((a, b) => b.val - a.val)
-    .slice(0, 5);
-  const max = Math.max(1, ...top.map((x) => x.val));
+  const expenseCats = Object.entries(byCat)
+    .map(([k, val]) => ({ key: k, val }))
+    .sort((a, b) => b.val - a.val);
+  const max = Math.max(1, ...expenseCats.map((x) => x.val));
 
-  // 收入来源
+  // 收入来源：同样展示全部
   const byInc: Record<string, number> = {};
   monthTx
     .filter((t) => t.type === "income")
     .forEach((t) => (byInc[t.category] = (byInc[t.category] || 0) + t.amount));
-  const incomeCats = Object.entries(byInc).map(([key, val]) => ({ key, val }));
+  const incomeCats = Object.entries(byInc)
+    .map(([k, val]) => ({ key: k, val }))
+    .sort((a, b) => b.val - a.val);
 
-  // 最近 24 个月（含本月），供月份选择器展示
+  // 本月明细：按日期、创建时间倒序
+  const sortedTx = [...monthTx].sort((a, b) => {
+    if (a.date !== b.date) return b.date.localeCompare(a.date);
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+
   const months: YM[] = [];
   for (let i = 0; i < 24; i++) months.push(shiftMonth(nowY, nowM, -i));
 
@@ -84,8 +92,17 @@ export default function Ledger() {
     setPickerOpen(false);
   };
 
+  const confirmDelete = (tx: (typeof sortedTx)[number]) => {
+    const cat = categoryByKey(tx.category);
+    const title = tx.note?.trim() || cat?.label || "未分类";
+    Alert.alert("删除明细", `确定删除「${title}」 ¥ ${money(tx.amount)} 吗？`, [
+      { text: "取消", style: "cancel" },
+      { text: "删除", style: "destructive", onPress: () => deleteTransaction(tx.id) },
+    ]);
+  };
+
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>{isThisMonth ? "本月账单" : "月度账单"}</Text>
@@ -167,14 +184,14 @@ export default function Ledger() {
           </View>
         </View>
 
-        {/* 支出分类 TOP5 */}
+        {/* 支出分类：全部展示 */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>支出分类 TOP5</Text>
-          {top.length === 0 ? (
+          <Text style={styles.cardTitle}>支出分类</Text>
+          {expenseCats.length === 0 ? (
             <Text style={styles.empty}>本月暂无支出</Text>
           ) : (
             <View style={{ gap: 12 }}>
-              {top.map((c) => {
+              {expenseCats.map((c) => {
                 const cat = CATEGORIES.find((x) => x.key === c.key);
                 return (
                   <View key={c.key}>
@@ -182,7 +199,7 @@ export default function Ledger() {
                       <View style={[styles.bar, { width: `${(c.val / max) * 100}%`, backgroundColor: cat?.color }]} />
                     </View>
                     <View style={styles.barLabel}>
-                      <Text style={styles.barName}>{cat?.label}</Text>
+                      <Text style={styles.barName}>{cat?.label || "未分类"}</Text>
                       <Text style={styles.barVal}>¥ {money(c.val)}</Text>
                     </View>
                   </View>
@@ -204,9 +221,56 @@ export default function Ledger() {
                 return (
                   <View key={c.key} style={[styles.chip, { backgroundColor: cat?.soft }]}>
                     <Text style={[styles.chipText, { color: cat?.color }]}>
-                      {cat?.label} ¥ {money(c.val)}
+                      {cat?.label || "未分类"} ¥ {money(c.val)}
                     </Text>
                   </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+
+        {/* 本月明细：完整内容与备注 */}
+        <View style={styles.card}>
+          <View style={styles.cmpHead}>
+            <Text style={styles.cardTitle}>本月明细</Text>
+            <Text style={styles.cmpSub}>共 {sortedTx.length} 笔 · 点条目可删除</Text>
+          </View>
+          {sortedTx.length === 0 ? (
+            <Text style={styles.empty}>本月暂无明细</Text>
+          ) : (
+            <View style={{ gap: 10 }}>
+              {sortedTx.map((tx) => {
+                const cat = categoryByKey(tx.category);
+                const ownerName = tx.owner === "shared" ? "共同" : OWNER[tx.owner].name;
+                const isIncome = tx.type === "income";
+                const title = tx.note?.trim() || cat?.label || "未分类";
+                const sub = tx.note?.trim()
+                  ? `${cat?.label || "未分类"} · ${ownerName} · ${tx.date}`
+                  : `${ownerName} · ${tx.date}`;
+                return (
+                  <TouchableOpacity
+                    key={tx.id}
+                    style={styles.txItem}
+                    onPress={() => confirmDelete(tx)}
+                    activeOpacity={0.75}
+                  >
+                    <CategoryIcon categoryKey={tx.category} size={20} />
+                    <View style={styles.txInfo}>
+                      <Text style={styles.txTitle} numberOfLines={2}>
+                        {title}
+                      </Text>
+                      <Text style={styles.txSub}>{sub}</Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.txAmount,
+                        { color: isIncome ? theme.mint : theme.textPrimary },
+                      ]}
+                    >
+                      {isIncome ? "+" : "-"}¥ {money(tx.amount)}
+                    </Text>
+                  </TouchableOpacity>
                 );
               })}
             </View>
@@ -253,7 +317,7 @@ export default function Ledger() {
           </Pressable>
         </Pressable>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -317,6 +381,17 @@ const styles = StyleSheet.create({
   chips: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   chip: { borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
   chipText: { fontSize: 12 },
+  txItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: theme.bgScreen,
+    borderRadius: 14,
+    padding: 12,
+  },
+  txInfo: { flex: 1, marginLeft: 10, gap: 2 },
+  txTitle: { fontSize: 14, fontWeight: "500", color: theme.textPrimary },
+  txSub: { fontSize: 11, color: theme.textMuted },
+  txAmount: { fontSize: 15, fontWeight: "700", marginLeft: 8 },
   emptyBox: {
     backgroundColor: theme.bgCard,
     borderRadius: 16,

@@ -1,10 +1,23 @@
-import React from "react";
-import { View, Text, ScrollView, Switch, StyleSheet, SafeAreaView, TextInput, Pressable, ActivityIndicator, Alert } from "react-native";
+import React, { useState } from "react";
+import {
+  View,
+  Text,
+  ScrollView,
+  Switch,
+  StyleSheet,
+  TextInput,
+  Pressable,
+  ActivityIndicator,
+  Alert,
+  Modal,
+  TouchableOpacity,
+} from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
-import { theme } from "../theme";
+import { theme, OWNER, CATEGORIES } from "../theme";
 import Mascot from "../components/Mascot";
+import CategoryIcon from "../components/CategoryIcon";
 
 const TOGGLES: { key: keyof ReturnType<typeof useStore.getState>["reminders"]; label: string; time: string }[] = [
   { key: "morning", label: "早安简报", time: "08:00" },
@@ -13,9 +26,15 @@ const TOGGLES: { key: keyof ReturnType<typeof useStore.getState>["reminders"]; l
   { key: "quote", label: "每日一句", time: "07:00（已关闭提醒）" },
 ];
 
+type ModalKind = "none" | "categories" | "members" | "export";
+
+const csvCell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+
 export default function Us() {
   const reminders = useStore((s) => s.reminders);
   const setReminder = useStore((s) => s.setReminder);
+  const transactions = useStore((s) => s.transactions);
+  const todos = useStore((s) => s.todos);
 
   // 共享账本配对
   const ledgerId = useStore((s) => s.ledgerId);
@@ -25,6 +44,8 @@ export default function Us() {
   const connect = useStore((s) => s.connect);
   const disconnect = useStore((s) => s.disconnect);
   const clearAllData = useStore((s) => s.clearAllData);
+
+  const [modal, setModal] = useState<ModalKind>("none");
 
   const confirmClear = () =>
     Alert.alert(
@@ -43,12 +64,31 @@ export default function Us() {
     error: syncError || "同步出错",
   };
 
-  // 在一起天数：固定一个纪念日做示例
+  // CSV 导出内容
+  const csv = [
+    "日期,收支配,分类,归属,金额,备注",
+    ...transactions.map((t) =>
+      [
+        csvCell(t.date),
+        csvCell(t.type === "income" ? "收入" : "支出"),
+        csvCell(CATEGORIES.find((c) => c.key === t.category)?.label || t.category),
+        csvCell(t.owner === "shared" ? "共同" : OWNER[t.owner].name),
+        csvCell(t.amount),
+        csvCell(t.note || ""),
+      ].join(",")
+    ),
+    "",
+    "待办,日期,状态",
+    ...todos.map((d) =>
+      [csvCell(d.text), csvCell(d.dueDate), csvCell(d.done ? "已完成" : "未完成")].join(",")
+    ),
+  ].join("\n");
+
   const start = new Date("2023-02-10").getTime();
   const days = Math.floor((Date.now() - start) / 86400000);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <Text style={styles.title}>我们</Text>
 
@@ -67,7 +107,7 @@ export default function Us() {
         <View style={styles.card}>
           <Text style={styles.cardTitle}>共享账本</Text>
           <Text style={styles.hint}>
-            和另一半填同一个账本 ID，两台手机即可同步（数据存腾讯云 CloudBase）。
+            和另一半填同一个账本 ID，两台手机即可同步（数据存腾讯云 CloudBase，记账、待办、勾选状态都会同步）。
           </Text>
           <View style={styles.inputRow}>
             <TextInput
@@ -117,16 +157,23 @@ export default function Us() {
               />
             </View>
           ))}
+          <Text style={styles.hint}>当前仅保存偏好设置，尚未接入系统定时推送；新闻与天气为示例内容。</Text>
         </View>
 
         {/* 管理区 */}
         <View style={styles.manage}>
-          {["分类管理", "成员管理", "数据导出"].map((label) => (
-            <View key={label} style={styles.manageRow}>
-              <Text style={styles.manageText}>{label}</Text>
-              <Text style={styles.manageArrow}>›</Text>
-            </View>
-          ))}
+          <TouchableOpacity style={styles.manageRow} onPress={() => setModal("categories")}>
+            <Text style={styles.manageText}>分类管理</Text>
+            <Text style={styles.manageArrow}>›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.manageRow} onPress={() => setModal("members")}>
+            <Text style={styles.manageText}>成员管理</Text>
+            <Text style={styles.manageArrow}>›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.manageRow} onPress={() => setModal("export")}>
+            <Text style={styles.manageText}>数据导出</Text>
+            <Text style={styles.manageArrow}>›</Text>
+          </TouchableOpacity>
           <Pressable style={styles.manageRow} onPress={confirmClear}>
             <Text style={[styles.manageText, styles.manageDanger]}>清空账本数据</Text>
             <Text style={styles.manageArrow}>›</Text>
@@ -134,7 +181,86 @@ export default function Us() {
         </View>
         <View style={{ height: 110 }} />
       </ScrollView>
-    </SafeAreaView>
+
+      {/* 分类管理弹窗 */}
+      <Modal transparent animationType="fade" visible={modal === "categories"} onRequestClose={() => setModal("none")}>
+        <Pressable style={styles.mask} onPress={() => setModal("none")}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>全部分类</Text>
+            <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 480 }}>
+              {(["expense", "income"] as const).map((tp) => (
+                <View key={tp} style={{ gap: 10, marginBottom: 16 }}>
+                  <Text style={styles.sectionTitle}>{tp === "expense" ? "支出分类" : "收入分类"}</Text>
+                  <View style={styles.catGrid}>
+                    {CATEGORIES.filter((c) => c.type === tp).map((c) => (
+                      <View key={c.key} style={styles.catItem}>
+                        <CategoryIcon categoryKey={c.key} size={18} />
+                        <Text style={styles.catLabel}>{c.label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+            <Text style={styles.hint}>选择「其他」分类时，建议在备注里写明具体用途。</Text>
+            <TouchableOpacity style={styles.closeBtn} onPress={() => setModal("none")}>
+              <Text style={styles.closeText}>关闭</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* 成员管理弹窗 */}
+      <Modal transparent animationType="fade" visible={modal === "members"} onRequestClose={() => setModal("none")}>
+        <Pressable style={styles.mask} onPress={() => setModal("none")}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>成员管理</Text>
+            {(["rabbit", "tiger", "shared"] as const).map((k) => (
+              <View key={k} style={styles.memberRow}>
+                {k !== "shared" ? <Mascot owner={k} size={30} /> : <Text style={styles.memberEmoji}>💞</Text>}
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.memberName}>{OWNER[k].name}</Text>
+                  <Text style={styles.memberSub}>
+                    {k === "rabbit" ? "小兔（属兔）" : k === "tiger" ? "小虎（属虎）" : "两人共同支出"}
+                  </Text>
+                </View>
+              </View>
+            ))}
+            <Text style={styles.sectionTitle}>当前账本 ID</Text>
+            <Text selectable style={styles.selectableId}>{ledgerId || "未连接"}</Text>
+            <Text style={styles.hint}>
+              {statusText[syncStatus]}。把同一个账本 ID 告诉对方，两台手机即可共享记账与待办。
+            </Text>
+            <TouchableOpacity style={styles.closeBtn} onPress={() => setModal("none")}>
+              <Text style={styles.closeText}>关闭</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* 数据导出弹窗 */}
+      <Modal transparent animationType="fade" visible={modal === "export"} onRequestClose={() => setModal("none")}>
+        <Pressable style={styles.mask} onPress={() => setModal("none")}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <Text style={styles.sheetTitle}>数据导出（CSV）</Text>
+            <Text style={styles.hint}>
+              共 {transactions.length} 笔明细、{todos.length} 条待办。长按下方内容可全选复制，粘贴到表格或备忘录即可。
+            </Text>
+            <TextInput
+              style={styles.csvBox}
+              value={csv}
+              editable={false}
+              multiline
+              selectTextOnFocus
+              textAlignVertical="top"
+            />
+            <TouchableOpacity style={styles.closeBtn} onPress={() => setModal("none")}>
+              <Text style={styles.closeText}>关闭</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </View>
   );
 }
 
@@ -224,4 +350,48 @@ const styles = StyleSheet.create({
   manageText: { fontSize: 14, color: theme.textPrimary },
   manageDanger: { color: theme.tigerOrange },
   manageArrow: { fontSize: 16, color: theme.textMuted, fontWeight: "600" },
+  mask: { flex: 1, backgroundColor: "rgba(40,30,45,0.42)", justifyContent: "center", alignItems: "center", padding: 20 },
+  sheet: {
+    width: "100%",
+    maxWidth: 380,
+    backgroundColor: theme.bgCard,
+    borderRadius: 22,
+    padding: 18,
+    gap: 12,
+  },
+  sheetTitle: { fontSize: 16, fontWeight: "600", color: theme.textPrimary },
+  sectionTitle: { fontSize: 13, fontWeight: "600", color: theme.textSecondary },
+  catGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  catItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: theme.bgScreen,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  catLabel: { fontSize: 12, color: theme.textPrimary },
+  memberRow: { flexDirection: "row", alignItems: "center", gap: 12, backgroundColor: theme.bgScreen, borderRadius: 14, padding: 10 },
+  memberEmoji: { fontSize: 22 },
+  memberName: { fontSize: 14, fontWeight: "600", color: theme.textPrimary },
+  memberSub: { fontSize: 11, color: theme.textMuted, marginTop: 2 },
+  selectableId: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: theme.rabbitPink,
+    backgroundColor: theme.bgScreen,
+    borderRadius: 10,
+    padding: 10,
+  },
+  csvBox: {
+    height: 220,
+    backgroundColor: theme.bgScreen,
+    borderRadius: 12,
+    padding: 12,
+    fontSize: 11,
+    color: theme.textSecondary,
+  },
+  closeBtn: { alignItems: "center", paddingVertical: 10 },
+  closeText: { fontSize: 14, color: theme.textSecondary },
 });

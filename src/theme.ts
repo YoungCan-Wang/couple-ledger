@@ -49,17 +49,24 @@ export interface Category {
 }
 
 export const CATEGORIES: Category[] = [
+  // 支出
   { key: "food", label: "餐饮", type: "expense", icon: "food-fork-drink", color: theme.rabbitPink, soft: theme.rabbitPinkSoft },
   { key: "transport", label: "交通", type: "expense", icon: "bus", color: theme.mint, soft: theme.mintSoft },
   { key: "shopping", label: "购物", type: "expense", icon: "shopping", color: theme.sky, soft: theme.skySoft },
   { key: "housing", label: "住房", type: "expense", icon: "home-variant", color: theme.lilac, soft: theme.lilacSoft },
   { key: "health", label: "健康", type: "expense", icon: "heart", color: theme.mint, soft: theme.mintSoft },
   { key: "comm", label: "通信", type: "expense", icon: "cellphone", color: theme.lilac, soft: theme.lilacSoft },
+  { key: "study", label: "学习", type: "expense", icon: "book-open-variant", color: theme.lilac, soft: theme.lilacSoft },
+  { key: "travel", label: "旅游", type: "expense", icon: "airplane", color: theme.sky, soft: theme.skySoft },
+  { key: "life", label: "生活", type: "expense", icon: "flower", color: theme.coral, soft: theme.coralSoft },
+  { key: "leisure", label: "休闲", type: "expense", icon: "gamepad-variant", color: theme.lemon, soft: theme.lemonSoft },
   { key: "other", label: "其他", type: "expense", icon: "dots-horizontal-circle", color: theme.textMuted, soft: theme.bgSoft },
+  // 收入
   { key: "salary", label: "工资", type: "income", icon: "cash-multiple", color: theme.coral, soft: theme.coralSoft },
   { key: "reimburse", label: "报销", type: "income", icon: "file-check", color: theme.lemon, soft: theme.lemonSoft },
   { key: "idlefish", label: "闲鱼", type: "income", icon: "repeat", color: theme.sky, soft: theme.skySoft },
   { key: "meituan", label: "美团/点评", type: "income", icon: "store", color: theme.coral, soft: theme.coralSoft },
+  { key: "other_income", label: "其他", type: "income", icon: "wallet", color: theme.textMuted, soft: theme.bgSoft },
 ];
 
 export const categoryByKey = (key: string): Category | undefined =>

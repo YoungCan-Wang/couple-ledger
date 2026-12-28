@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
 } from "react-native";
 
 import { useStore } from "../store";
@@ -25,6 +24,11 @@ export default function Todos() {
   const total = today.length;
   const remaining = total - done;
 
+  // 历史已完成清单：按日期倒序，明天依然能看到今天完成的记录
+  const historyDone = todos
+    .filter((x) => x.done && x.dueDate < t)
+    .sort((a, b) => b.dueDate.localeCompare(a.dueDate) || (b.createdAt || 0) - (a.createdAt || 0));
+
   const add = () => {
     if (!text.trim()) return;
     addTodo(text.trim(), t);
@@ -32,7 +36,7 @@ export default function Todos() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>今日清单</Text>
@@ -46,11 +50,11 @@ export default function Todos() {
           </View>
           <View style={styles.progText}>
             <Text style={styles.progTitle}>今日还剩 {remaining} 项</Text>
-            <Text style={styles.progSub}>17:40 会提醒你总结</Text>
+            <Text style={styles.progSub}>未完成会自动顺延到明天 · 双人同步可见</Text>
           </View>
         </View>
 
-        {/* 待办列表 */}
+        {/* 今日待办列表 */}
         <View style={{ gap: 10 }}>
           {today.map((todo) => (
             <TouchableOpacity
@@ -81,11 +85,34 @@ export default function Todos() {
           {total === 0 && <Text style={styles.empty}>今天还没有待办，加一条吧～</Text>}
         </View>
 
+        {/* 历史完成清单 */}
+        {historyDone.length > 0 && (
+          <View style={styles.historyCard}>
+            <Text style={styles.historyTitle}>历史已完成（{historyDone.length}）</Text>
+            <View style={{ gap: 8 }}>
+              {historyDone.map((todo) => (
+                <TouchableOpacity
+                  key={todo.id}
+                  style={styles.historyRow}
+                  onPress={() => toggleTodo(todo.id)}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.historyCheck}>✓</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.historyText}>{todo.text}</Text>
+                    <Text style={styles.historyDate}>{todo.dueDate}</Text>
+                  </View>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        )}
+
         {/* 顺延提示 */}
         <View style={styles.carryBox}>
           <Text style={styles.carryTitle}>⤴ 自动顺延</Text>
           <Text style={styles.carryText}>
-            今天没打勾的事项，会在第二天自动进入你的清单，不用重复添加。
+            今天没打勾的事项，会在第二天自动进入你的清单，不用重复添加；已打勾的会保留在「历史已完成」里，对方也能看到。
           </Text>
         </View>
 
@@ -105,7 +132,7 @@ export default function Todos() {
         </View>
         <View style={{ height: 110 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -141,7 +168,7 @@ const styles = StyleSheet.create({
   ringText: { fontSize: 16, fontWeight: "700", color: theme.textPrimary },
   progText: { flex: 1, gap: 4 },
   progTitle: { fontSize: 16, fontWeight: "600", color: theme.textPrimary },
-  progSub: { fontSize: 13, color: theme.textMuted },
+  progSub: { fontSize: 12, color: theme.textMuted, lineHeight: 18 },
   item: {
     flexDirection: "row",
     alignItems: "center",
@@ -161,6 +188,29 @@ const styles = StyleSheet.create({
   itemText: { fontSize: 14, color: theme.textPrimary },
   carryTag: { fontSize: 11, color: theme.lemon, marginTop: 2 },
   empty: { fontSize: 13, color: theme.textMuted, textAlign: "center", paddingVertical: 12 },
+  historyCard: {
+    backgroundColor: theme.bgCard,
+    borderRadius: 20,
+    padding: 18,
+    gap: 12,
+    shadowColor: "#6B6B80",
+    shadowOpacity: 0.05,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 24,
+    elevation: 2,
+  },
+  historyTitle: { fontSize: 14, fontWeight: "600", color: theme.textSecondary },
+  historyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: theme.bgScreen,
+    borderRadius: 12,
+    padding: 12,
+  },
+  historyCheck: { fontSize: 14, fontWeight: "700", color: theme.mint },
+  historyText: { fontSize: 13, color: theme.textSecondary, textDecorationLine: "line-through" },
+  historyDate: { fontSize: 11, color: theme.textMuted, marginTop: 2 },
   carryBox: {
     backgroundColor: theme.lemonSoft,
     borderRadius: 20,

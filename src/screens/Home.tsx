@@ -4,7 +4,6 @@ import {
   Text,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
   TouchableOpacity,
 } from "react-native";
 import type { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
@@ -58,7 +57,7 @@ export default function Home({
     n.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {/* 顶部问候 */}
         <View style={styles.header}>
@@ -142,14 +141,18 @@ export default function Home({
           const cat = categoryByKey(tx.category);
           const ownerName = tx.owner === "shared" ? "共同" : OWNER[tx.owner].name;
           const isIncome = tx.type === "income";
+          const title = tx.note?.trim() || cat?.label || "未分类";
+          const sub = tx.note?.trim()
+            ? `${cat?.label || "未分类"} · ${ownerName} · ${tx.date}`
+            : `${ownerName} · ${tx.date}`;
           return (
             <View key={tx.id} style={styles.txItem}>
               <CategoryIcon categoryKey={tx.category} size={22} />
               <View style={styles.txInfo}>
-                <Text style={styles.txCat}>
-                  {cat?.label} · {ownerName}
+                <Text style={styles.txCat} numberOfLines={2}>
+                  {title}
                 </Text>
-                <Text style={styles.txTime}>{tx.date}</Text>
+                <Text style={styles.txTime}>{sub}</Text>
               </View>
               <Text
                 style={[
@@ -164,7 +167,7 @@ export default function Home({
         })}
         <View style={{ height: 110 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

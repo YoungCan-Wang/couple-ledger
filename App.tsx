@@ -43,7 +43,8 @@ export default function App() {
         <Tab.Screen name="Todos" component={Todos} />
         <Tab.Screen name="Us" component={Us} />
       </Tab.Navigator>
-      <StatusBar style="dark" />
+      {/* 全屏沉浸：隐藏系统状态栏 */}
+      <StatusBar hidden style="dark" />
     </NavigationContainer>
   );
 }

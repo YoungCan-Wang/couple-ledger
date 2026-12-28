@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, ScrollView, StyleSheet, SafeAreaView } from "react-native";
+import { View, Text, ScrollView, StyleSheet } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 
 import { useStore } from "../store";
@@ -18,7 +18,7 @@ export default function DailyPush() {
   const sub = `${next.getMonth() + 1}月${next.getDate()}日 ${WEEK[next.getDay()]}`;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           <Text style={styles.title}>每日推送</Text>
@@ -61,7 +61,7 @@ export default function DailyPush() {
         </View>
         <View style={{ height: 110 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

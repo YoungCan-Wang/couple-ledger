@@ -6,7 +6,6 @@ import {
   TouchableOpacity,
   ScrollView,
   StyleSheet,
-  SafeAreaView,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useNavigation } from "@react-navigation/native";
@@ -46,7 +45,7 @@ export default function AddEntry() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.safe}>
       <View style={styles.nav}>
         <TouchableOpacity onPress={() => navigation.goBack()}>
           <Text style={styles.navCancel}>取消</Text>
@@ -137,10 +136,11 @@ export default function AddEntry() {
           <Text style={styles.fieldIcon}>✏️</Text>
           <TextInput
             style={styles.fieldInput}
-            placeholder="添加备注..."
+            placeholder="添加备注（选「其他」时请写明具体用途）"
             placeholderTextColor={theme.textMuted}
             value={note}
             onChangeText={setNote}
+            multiline
           />
         </View>
         <View style={styles.field}>
@@ -155,7 +155,7 @@ export default function AddEntry() {
         </TouchableOpacity>
         <View style={{ height: 30 }} />
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
